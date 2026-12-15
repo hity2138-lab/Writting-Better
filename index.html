@@ -30,7 +30,6 @@
             width: 100%;
             box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.8), inset 0 1px 2px rgba(255, 255, 255, 0.05);
             border: 1px solid #334155;
-            transition: all 0.2s;
         }
 
         h1 {
@@ -119,13 +118,6 @@
             box-shadow: 0 10px 20px -8px #64748b;
         }
 
-        .row {
-            display: flex;
-            gap: 16px;
-            flex-wrap: wrap;
-            justify-content: center;
-        }
-
         .level-indicator {
             display: flex;
             justify-content: space-between;
@@ -172,18 +164,9 @@
             user-select: none;
         }
 
-        .text-to-type .correct {
-            color: #4ade80;
-        }
-
-        .text-to-type .incorrect {
-            color: #f87171;
-            text-decoration: underline wavy #f87171;
-        }
-
-        .text-to-type .pending {
-            color: #94a3b8;
-        }
+        .text-to-type .correct { color: #4ade80; }
+        .text-to-type .incorrect { color: #f87171; text-decoration: underline wavy #f87171; }
+        .text-to-type .pending { color: #94a3b8; }
 
         .typing-input {
             font-size: 1.3rem;
@@ -242,7 +225,7 @@
         <p style="text-align: center; color: #94a3b8; font-size: 1.1rem;">
             Введите текст, который будете набирать. На 1 уровне — 60 секунд, на 30 — 5 секунд.
         </p>
-        <textarea id="customTextInput" placeholder="Вставьте или напишите свой текст здесь... (по умолчанию: 'Привет мир! Это игра на скорость набора текста.')">Привет мир! Это игра на скорость набора текста.</textarea>
+        <textarea id="customTextInput" placeholder="Вставьте или напишите свой текст здесь...">Привет мир! Это игра на скорость набора текста.</textarea>
         <button id="startGameBtn">🎮 НАЧАТЬ ИГРУ</button>
         <p style="font-size: 0.9rem; color: #64748b; text-align: center;">
             Уровень 1: 60 сек • Уровень 30: 5 сек • Ошибки не допускаются
@@ -272,11 +255,11 @@
         <button id="resetCurrentBtn" class="secondary-btn" style="align-self: center; padding: 10px 24px; font-size: 1rem;">🔄 Сбросить уровень</button>
     </div>
 
-    <!-- Уровень пройден -->
+    <!-- Уровень пройден (показывается 0.7 сек) -->
     <div id="levelCompleteScreen" class="level-complete-screen hidden">
         <div class="big-message">✅ УРОВЕНЬ ПРОЙДЕН!</div>
         <div class="level-stats" id="levelStats"></div>
-        <button id="nextLevelBtn">➡️ СЛЕДУЮЩИЙ УРОВЕНЬ</button>
+        <p id="nextLevelHint" style="text-align: center; color: #94a3b8; font-size: 1rem;"></p>
     </div>
 
     <!-- Игра окончена -->
@@ -290,12 +273,10 @@
 
 <script>
     (function() {
-        // Константы
         const TOTAL_LEVELS = 30;
-        const MIN_TIME = 5;   // секунд на 30 уровне
-        const MAX_TIME = 60;  // секунд на 1 уровне
+        const MIN_TIME = 5;
+        const MAX_TIME = 60;
 
-        // DOM элементы
         const menuScreen = document.getElementById('menuScreen');
         const gameScreen = document.getElementById('gameScreen');
         const levelCompleteScreen = document.getElementById('levelCompleteScreen');
@@ -314,40 +295,34 @@
         const resetCurrentBtn = document.getElementById('resetCurrentBtn');
 
         const levelStats = document.getElementById('levelStats');
-        const nextLevelBtn = document.getElementById('nextLevelBtn');
+        const nextLevelHint = document.getElementById('nextLevelHint');
 
         const gameOverStats = document.getElementById('gameOverStats');
         const restartGameBtn = document.getElementById('restartGameBtn');
         const backToMenuBtn = document.getElementById('backToMenuBtn');
 
-        // Состояние игры
-        let gameText = '';           // текст, который набираем
+        let gameText = '';
         let currentLevel = 1;
-        let timeLeft = 0;           // секунды
+        let timeLeft = 0;
         let timerInterval = null;
         let errors = 0;
         let currentInput = '';
         let isGameActive = false;
         let levelStartTime = 0;
+        let autoAdvanceTimeout = null;
 
-        // ===== Вспомогательные функции =====
-
-        // Время для уровня (1 -> 60, 30 -> 5), линейно
         function getTimeForLevel(level) {
             return MAX_TIME - ((level - 1) * (MAX_TIME - MIN_TIME) / (TOTAL_LEVELS - 1));
         }
 
-        // Форматирование времени: 60 -> "60s", 5.5 -> "5.5s"
         function formatTime(seconds) {
             return Number.isInteger(seconds) ? `${seconds}s` : `${seconds.toFixed(1)}s`;
         }
 
-        // Обновление отображения текста с подсветкой
         function updateTextDisplay() {
             const typed = currentInput;
             const target = gameText;
             let html = '';
-            const maxLen = Math.max(typed.length, target.length);
 
             for (let i = 0; i < target.length; i++) {
                 if (i < typed.length) {
@@ -362,7 +337,6 @@
             }
             textToType.innerHTML = html;
 
-            // Прогресс
             const progress = target.length > 0 ? Math.min(typed.length / target.length, 1) : 0;
             progressFill.style.width = `${progress * 100}%`;
             progressText.textContent = `${Math.round(progress * 100)}%`;
@@ -377,7 +351,6 @@
             return char;
         }
 
-        // Обновление таймера
         function updateTimerDisplay() {
             timerDisplay.textContent = formatTime(timeLeft);
             if (timeLeft <= 3 && timeLeft > 0) {
@@ -387,7 +360,6 @@
             }
         }
 
-        // Остановка таймера
         function stopTimer() {
             if (timerInterval) {
                 clearInterval(timerInterval);
@@ -395,7 +367,13 @@
             }
         }
 
-        // Запуск таймера
+        function clearAutoAdvance() {
+            if (autoAdvanceTimeout) {
+                clearTimeout(autoAdvanceTimeout);
+                autoAdvanceTimeout = null;
+            }
+        }
+
         function startTimer() {
             stopTimer();
             updateTimerDisplay();
@@ -412,13 +390,11 @@
             }, 100);
         }
 
-        // Сброс таймера на уровень
         function resetTimerForLevel() {
             timeLeft = getTimeForLevel(currentLevel);
             updateTimerDisplay();
         }
 
-        // Показ экрана
         function showScreen(screen) {
             menuScreen.classList.add('hidden');
             gameScreen.classList.add('hidden');
@@ -427,9 +403,6 @@
             screen.classList.remove('hidden');
         }
 
-        // ===== Игровая логика =====
-
-        // Начало игры (из меню)
         function startGame() {
             let text = customTextInput.value.trim();
             if (!text) {
@@ -452,29 +425,22 @@
             updateTimerDisplay();
 
             showScreen(gameScreen);
-
-            // Фокус на поле ввода
             setTimeout(() => typingInput.focus(), 100);
-
-            // Запускаем таймер
             startTimer();
             levelStartTime = Date.now();
         }
 
-        // Обработка ввода
         function onInput() {
             if (!isGameActive) return;
 
             const newValue = typingInput.value;
             const target = gameText;
 
-            // Проверяем, не превышает ли длина
             if (newValue.length > target.length) {
                 typingInput.value = currentInput;
                 return;
             }
 
-            // Проверяем на ошибки: каждый новый символ должен совпадать
             let hasError = false;
             for (let i = 0; i < newValue.length; i++) {
                 if (i >= target.length || newValue[i] !== target[i]) {
@@ -484,10 +450,8 @@
             }
 
             if (hasError) {
-                // Ошибка — увеличиваем счётчик, откатываем ввод
                 errors++;
                 errorsCount.textContent = errors;
-                // Оставляем только правильную часть
                 let correctLen = 0;
                 for (let i = 0; i < newValue.length; i++) {
                     if (i < target.length && newValue[i] === target[i]) {
@@ -506,22 +470,23 @@
             currentInput = newValue;
             updateTextDisplay();
 
-            // Проверка на завершение текста
             if (currentInput.length === target.length) {
                 levelComplete();
             }
         }
 
-        // Уровень пройден
         function levelComplete() {
             isGameActive = false;
             stopTimer();
+            clearAutoAdvance();
 
             const timeSpent = ((Date.now() - levelStartTime) / 1000).toFixed(1);
             const totalTime = getTimeForLevel(currentLevel);
-            const accuracy = gameText.length > 0 
-                ? Math.round((gameText.length / (gameText.length + errors)) * 100) 
+            const accuracy = gameText.length > 0
+                ? Math.round((gameText.length / (gameText.length + errors)) * 100)
                 : 100;
+
+            const isLastLevel = currentLevel >= TOTAL_LEVELS;
 
             levelStats.innerHTML = `
                 <p style="font-size: 1.3rem; margin-bottom: 12px;">Уровень <strong>${currentLevel}</strong> пройден!</p>
@@ -531,39 +496,29 @@
                 <p>🎯 Точность: ${accuracy}%</p>
             `;
 
+            if (isLastLevel) {
+                nextLevelHint.textContent = '🏆 ФИНИШ! Игра начинается заново...';
+            } else {
+                nextLevelHint.textContent = `⏭️ Следующий уровень (${currentLevel + 1}) через мгновение...`;
+            }
+
             showScreen(levelCompleteScreen);
 
-            // Если это последний уровень — поздравим и предложим заново
-            if (currentLevel >= TOTAL_LEVELS) {
-                nextLevelBtn.textContent = '🏆 ФИНИШ! НАЧАТЬ ЗАНОВО';
-            } else {
-                nextLevelBtn.textContent = '➡️ СЛЕДУЮЩИЙ УРОВЕНЬ';
-            }
+            // Через 0.7 секунды автоматически запускаем следующий уровень
+            autoAdvanceTimeout = setTimeout(() => {
+                advanceToNextLevel();
+            }, 700);
         }
 
-        // Переход на следующий уровень
-        function nextLevel() {
+        function advanceToNextLevel() {
+            clearAutoAdvance();
+
             if (currentLevel >= TOTAL_LEVELS) {
-                // Игра пройдена полностью — начинаем заново
                 currentLevel = 1;
-                errors = 0;
-                currentInput = '';
-                isGameActive = true;
-                typingInput.value = '';
-                typingInput.disabled = false;
-                currentLevelDisplay.textContent = currentLevel;
-                errorsCount.textContent = '0';
-                resetTimerForLevel();
-                updateTextDisplay();
-                updateTimerDisplay();
-                showScreen(gameScreen);
-                setTimeout(() => typingInput.focus(), 100);
-                startTimer();
-                levelStartTime = Date.now();
-                return;
+            } else {
+                currentLevel++;
             }
 
-            currentLevel++;
             errors = 0;
             currentInput = '';
             isGameActive = true;
@@ -577,15 +532,15 @@
             updateTimerDisplay();
 
             showScreen(gameScreen);
-            setTimeout(() => typingInput.focus(), 100);
+            setTimeout(() => typingInput.focus(), 50);
             startTimer();
             levelStartTime = Date.now();
         }
 
-        // Игра окончена (время вышло)
         function gameOver() {
             isGameActive = false;
             stopTimer();
+            clearAutoAdvance();
 
             gameOverStats.innerHTML = `
                 <p style="font-size: 1.3rem; margin-bottom: 12px;">Вы не успели на уровне <strong>${currentLevel}</strong></p>
@@ -597,11 +552,11 @@
             showScreen(gameOverScreen);
         }
 
-        // Сброс текущего уровня (перезапуск)
         function resetCurrentLevel() {
             if (!isGameActive) return;
 
             stopTimer();
+            clearAutoAdvance();
             errors = 0;
             currentInput = '';
             typingInput.value = '';
@@ -614,9 +569,9 @@
             levelStartTime = Date.now();
         }
 
-        // Возврат в меню
         function backToMenu() {
             stopTimer();
+            clearAutoAdvance();
             isGameActive = false;
             currentLevel = 1;
             errors = 0;
@@ -625,12 +580,10 @@
             showScreen(menuScreen);
         }
 
-        // ===== Обработчики событий =====
-
         startGameBtn.addEventListener('click', startGame);
         typingInput.addEventListener('input', onInput);
         resetCurrentBtn.addEventListener('click', resetCurrentLevel);
-        nextLevelBtn.addEventListener('click', nextLevel);
+
         restartGameBtn.addEventListener('click', () => {
             currentLevel = 1;
             errors = 0;
@@ -638,21 +591,15 @@
             typingInput.value = '';
             startGame();
         });
+
         backToMenuBtn.addEventListener('click', backToMenu);
 
-        // Блокировка ввода, если игра не активна
         typingInput.addEventListener('keydown', (e) => {
-            if (!isGameActive) {
-                e.preventDefault();
-            }
+            if (!isGameActive) e.preventDefault();
         });
 
-        // Запрет вставки (чтобы нельзя было вставить текст)
-        typingInput.addEventListener('paste', (e) => {
-            e.preventDefault();
-        });
+        typingInput.addEventListener('paste', (e) => e.preventDefault());
 
-        // Начальная инициализация
         showScreen(menuScreen);
     })();
 </script>
